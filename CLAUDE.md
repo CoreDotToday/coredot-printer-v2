@@ -58,7 +58,7 @@ Pure-logic tests exist for config, jobs, template, netutil, kiosk (subprocess mo
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/printers` | List installed printers + default |
+| `GET` | `/printers` | List installed printers + default. With 중앙제어 on (`link.enabled`) `default_printer.paper` / `aliases[].paper` are `null` — the central tells papers apart, and sites that match paper locally used to refuse to send when only the central had that paper (2026-12-08) |
 | `POST` | `/print-image` | Print image (`multipart/form-data`: `file` required, `printer` optional); returns `job_id`; 400 on unknown printer / invalid image |
 | `GET` | `/print-jobs/{job_id}` | Job status: `queued` / `printing` / `done` / `error` |
 | `GET` | `/templates` | List template layouts (`id` = file stem used as the `template` value, `name` = display) + parameter schema |
