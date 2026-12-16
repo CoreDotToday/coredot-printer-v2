@@ -11,7 +11,9 @@
     (1.0.0 부터). GitHub 의 파일이 이미 이 파일과 같으면 '이미 같은 파일입니다' 로 멈춘다.
   - 끝나면 GitHub 의 확인 값(digest)이 이 파일의 SHA-256 과 같은지, releases/latest 가 이 판인지 본다 —
     키오스크 PC 의 코어닷 관리센터는 그 둘로 새 파일을 알아본다.
-  이 스크립트는 git 을 푸시하지 않는다. main 은 미리 푸시해 두어야 한다 (태그가 그 커밋을 가리킨다).
+  이 스크립트는 git 을 푸시하지 않는다. 바깥 저장소 · src 의 main 이 origin/main 과 같지 않으면, src 에 커밋하지 않은
+  변경이 있거나 exe 가 src 의 마지막 커밋보다 오래됐거나 만든 때 파일(.build.txt)이 없으면 멈춘다 (-DryRun 은 알리기만).
+  새 태그는 --target 으로 바깥 저장소의 HEAD 커밋에 단다.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -DryRun
@@ -69,8 +71,8 @@ Write-Host "파일: $Asset ($size 바이트, SHA-256 $sha)"
 
 # 만든 때 — build_release.py 가 exe 옆에 적어 둔 것 (exe 안의 BUILD 와 같다). 없으면 파일 시각
 $stampFile = [System.IO.Path]::ChangeExtension($Asset, ".build.txt")
+$Build = ""
 if (Test-Path $stampFile) { $Build = (Get-Content -Raw -Encoding UTF8 $stampFile).Trim() }
-else { $Build = (Get-Item $Asset).LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
 
 # 있나 — 없으면 gh 가 stderr 에 쓴다 (5.1 은 그것을 오류로 던지므로 잠시 Continue)
 $ErrorActionPreference = "Continue"
@@ -79,6 +81,39 @@ $exists = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = "Stop"
 
 Write-Host "[알림] 이 스크립트는 git 을 푸시하지 않습니다 — main 을 먼저 푸시해 두세요 (릴리스가 그 커밋을 가리킵니다)." -ForegroundColor Yellow
+
+# 내기 전 점검 — 틀리면 멈춘다 (-DryRun 이면 알리기만)
+$problems = New-Object System.Collections.Generic.List[string]
+function Invoke-Git([string]$dir, [string[]]$gitArgs) {
+    $ErrorActionPreference = "Continue"   # git 이 stderr 에 쓰면 5.1 이 오류로 던지지 않게
+    $out = & git -C $dir @gitArgs 2>$null
+    return @{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { "$_" }) -join "`n").Trim() }
+}
+$srcDir = Join-Path $root "src"
+if (-not $Build) { $problems.Add("만든 때 파일이 없습니다: $stampFile — build_release.py 로 다시 빌드하세요") }
+$dirty = Invoke-Git $srcDir @("status", "--porcelain")
+if ($dirty.Code -ne 0) { $problems.Add("src 의 git 상태를 읽지 못했습니다") }
+elseif ($dirty.Text) { $problems.Add("src 에 커밋하지 않은 변경이 있습니다 — 커밋한 소스로 빌드해야 합니다:`n$($dirty.Text)") }
+$srcTime = Invoke-Git $srcDir @("log", "-1", "--format=%ct")
+if ($srcTime.Code -eq 0 -and $srcTime.Text) {
+    $headUtc = [DateTimeOffset]::FromUnixTimeSeconds([long]$srcTime.Text).UtcDateTime
+    if ((Get-Item $Asset).LastWriteTimeUtc -lt $headUtc) {
+        $problems.Add("exe 가 src 의 마지막 커밋($($headUtc.ToLocalTime().ToString('yyyy-MM-dd HH:mm')))보다 오래됐습니다 — 다시 빌드하세요")
+    }
+}
+$OuterHead = ""
+foreach ($d in @(@{ Name = "바깥 저장소"; Dir = $root }, @{ Name = "src"; Dir = $srcDir })) {
+    $f = Invoke-Git $d.Dir @("fetch", "origin", "main", "--quiet")
+    $head = Invoke-Git $d.Dir @("rev-parse", "HEAD")
+    $remote = Invoke-Git $d.Dir @("rev-parse", "origin/main")
+    if ($d.Dir -eq $root) { $OuterHead = $head.Text }
+    if ($f.Code -ne 0) { $problems.Add("$($d.Name): origin main 을 가져오지 못했습니다") }
+    elseif ($head.Text -ne $remote.Text) { $problems.Add("$($d.Name): HEAD($($head.Text.Substring(0, [Math]::Min(7, $head.Text.Length))))가 origin/main 과 다릅니다 — main 을 먼저 푸시하세요") }
+}
+if ($problems.Count) {
+    foreach ($p in $problems) { Write-Host "[$(if ($DryRun) { 'WARN' } else { 'ERROR' })] $p" -ForegroundColor $(if ($DryRun) { 'Yellow' } else { 'Red' }) }
+    if (-not $DryRun) { exit 1 }
+}
 
 if ($Patch) {
     if (-not $exists) { Fail "릴리스 $Tag 가 없습니다 — -Patch 는 이미 낸 판에 파일만 바꿉니다. 새 판은 -Patch 없이." }
@@ -130,13 +165,13 @@ if ($Patch) {
     Write-Host $notesText
     Write-Host "----------------------------------------------"
     if ($DryRun) {
-        Write-Host "[DRY-RUN] gh release create $Tag `"$Asset`" --latest --title `"$Title`" --notes-file <노트>"
+        Write-Host "[DRY-RUN] gh release create $Tag `"$Asset`" --target $OuterHead --latest --title `"$Title`" --notes-file <노트>"
         exit 0
     }
     $tmp = [System.IO.Path]::GetTempFileName()
     try {
         [System.IO.File]::WriteAllText($tmp, $notesText, (New-Object System.Text.UTF8Encoding($false)))
-        & $gh release create $Tag $Asset --repo $Repo --latest --title $Title --notes-file $tmp
+        & $gh release create $Tag $Asset --repo $Repo --target $OuterHead --latest --title $Title --notes-file $tmp
         if ($LASTEXITCODE -ne 0) { Fail "릴리스를 만들지 못했습니다." }
     } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
 }
