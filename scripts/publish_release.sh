@@ -70,8 +70,8 @@ if [[ -n "$(git log origin/main..main --oneline 2>/dev/null)" ]]; then
 fi
 
 if [[ $DRY_RUN -eq 1 ]]; then
-    echo "[DRY-RUN] gh release create \"$TAG\" \"$ASSET\" --title \"$TITLE\" --notes-file <노트>"
+    echo "[DRY-RUN] gh release create \"$TAG\" \"$ASSET\" --latest --title \"$TITLE\" --notes-file <노트>"
 else
-    gh release create "$TAG" "$ASSET" --title "$TITLE" --notes-file "$NOTES_FILE"
+    gh release create "$TAG" "$ASSET" --latest --title "$TITLE" --notes-file "$NOTES_FILE"
     echo "[SUCCESS] 릴리스 $TAG 게시 완료"
 fi

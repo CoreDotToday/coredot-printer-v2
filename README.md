@@ -50,6 +50,21 @@ python3 printer_mock.py
 - Windows 10/11
 - 프린터 드라이버 설치
 
+## 릴리스 (윈도우)
+
+```powershell
+# src 에서 — 빌드 (만든 때가 exe 에 들어감: v1.0.0 · 12-18 14:30)
+cd src; build_venv\Scripts\python build_release.py; cd ..
+# 새 판 — CHANGELOG.md 의 '## v<판>' 절이 릴리스 노트, 늘 latest
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1
+# 같은 판의 작은 고침 — 같은 태그에 파일만 바꾸고 본문에 '수정판 …' 한 줄, GitHub 확인 값 · latest 를 확인
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Patch -Notes "무엇을 고쳤는지"
+```
+
+스크립트는 git 을 푸시하지 않습니다 — main 을 먼저 푸시하세요. `gh` 가 PATH 에 없으면 `C:\Program Files\GitHub CLI\gh.exe` 를 씁니다.
+WSL 에서는 `scripts/publish_release.sh` (새 판만).
+
 ## 소스
 
 소스 코드는 비공개 저장소 [coredot-printer-src-v2](https://github.com/CoreDotToday/coredot-printer-src-v2)에서 관리합니다 (이 저장소의 `src/`에 체크아웃).
