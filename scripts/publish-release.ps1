@@ -39,6 +39,14 @@ Set-Location $root
 function Fail([string]$msg) { Write-Host "[ERROR] $msg" -ForegroundColor Red; exit 1 }
 
 # gh 의 출력을 콘솔 코드 페이지를 거치지 않고 파일(바이트 그대로)로 받아 UTF-8 로 읽는다
+# 릴리스의 파일 하나의 digest — jq 안에 큰따옴표를 넣으면 PowerShell 5.1 이 지워 버려 JSON 을 받아 여기서 고른다
+function Get-AssetDigest([string]$tag, [string]$assetName) {
+    $json = (& $gh api "repos/$Repo/releases/tags/$tag" --jq .assets) -join ""
+    if (-not $json) { return "" }
+    $hit = @($json | ConvertFrom-Json) | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+    if ($hit -and $hit.digest) { return [string]$hit.digest } else { return "" }
+}
+
 function Read-GhToFile([string[]]$ghArgs) {
     $out = [System.IO.Path]::GetTempFileName()
     try {
@@ -120,7 +128,7 @@ if ($Patch) {
     if (-not $Notes.Trim()) { Fail "-Notes '무엇을 고쳤는지' 를 적으세요." }
     # 이미 같은 파일이면 올리지 않는다
     $name0 = Split-Path -Leaf $Asset
-    $current = ((& $gh api "repos/$Repo/releases/tags/$Tag" --jq ".assets[] | select(.name == `"$name0`") | .digest") -join "").Trim()
+    $current = (Get-AssetDigest $Tag $name0).Trim()
     if ($current -eq "sha256:$sha") { Fail "이미 같은 파일입니다 — GitHub 의 $name0 가 이 파일과 같습니다 (다시 빌드했는지 보세요)." }
     # 소스 커밋 (비공개 src 저장소의 짧은 sha)
     $src = ((& git -C (Join-Path $root "src") rev-parse --short HEAD) -join "").Trim()
@@ -181,7 +189,7 @@ $name = Split-Path -Leaf $Asset
 $digest = ""
 for ($i = 0; $i -lt 10 -and -not $digest; $i++) {
     if ($i) { Start-Sleep -Seconds 3 }
-    $digest = (& $gh api "repos/$Repo/releases/tags/$Tag" --jq ".assets[] | select(.name == `"$name`") | .digest") -join ""
+    $digest = Get-AssetDigest $Tag $name
 }
 $latest = (& $gh api "repos/$Repo/releases/latest" --jq .tag_name) -join ""
 $ok = $true
