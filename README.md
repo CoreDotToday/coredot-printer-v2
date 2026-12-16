@@ -21,9 +21,6 @@
 | `GET /printers` | 프린터 목록 |
 | `POST /print-image` | 이미지 인쇄 (`job_id` 반환) |
 | `GET /print-jobs/{job_id}` | 인쇄 작업 상태 |
-| `GET /templates` | 조판 템플릿 목록 |
-| `POST /print-template` | 템플릿 조판 인쇄 (감사장 등) |
-| `GET /preview-template` | 조판 미리보기 (PNG) |
 | `POST /close-kiosk`, `POST /shutdown` | 키오스크·시스템 제어 (기본: 같은 PC만) |
 | `GET /docs` | API 문서 |
 

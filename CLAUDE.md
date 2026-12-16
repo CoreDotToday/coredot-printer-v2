@@ -39,7 +39,7 @@ Before a release build, run the manual checklist in `docs/smoke-test.md` on a re
 
 **Release flow**: bump `VERSION` in `src/app/__init__.py` + update `src/app/changelog.py` and `CHANGELOG.md` → build on Windows (`build_release.py` also produces `src/release/CoreDotPrinter-<tag>.exe`) → smoke test → publish from WSL with `scripts/publish_release.sh` (tag = full version e.g. `2.10.3` since 2.10.3 — earlier releases used major.minor, notes auto-extracted from `CHANGELOG.md`; `--dry-run` to preview).
 
-Dependencies (pinned in `src/requirements.txt`): `fastapi`, `uvicorn[standard]`, `python-multipart`, `pillow`, `pywin32`, `customtkinter`, `qrcode`; build-time: `nuitka`, `ordered-set`.
+Dependencies (pinned in `src/requirements.txt`): `fastapi`, `uvicorn[standard]`, `python-multipart`, `pillow`, `pywin32`, `customtkinter`; build-time: `nuitka`, `ordered-set`.
 
 ## Architecture (v2.4.0)
 
@@ -51,13 +51,11 @@ Dependencies (pinned in `src/requirements.txt`): `fastapi`, `uvicorn[standard]`,
 - `jobs.py` — `PrintJobQueue`: single worker thread prints sequentially, tracks job status (`queued/printing/done/error`), guarantees temp-file cleanup, `max_queued` limit (`QueueFull` → 503), `drain()` on app exit; `print_func(path, printer, doc_name)` injected so it's testable without win32
 - `printing.py` / `autostart.py` — the only win32-dependent modules (printer enum/status/zero-margin printing; HKCU Run registry)
 - `kiosk.py` — Chrome kiosk launch/close (dedicated profile dir under `%LOCALAPPDATA%\CoreDotKiosk`); closes the previous instance before relaunch and sweeps by profile dir via PowerShell, since Chrome hands off to an existing instance and the Popen handle dies
-- `template.py` — template JSON load/validate/schema (PIL-free, WSL-testable); user assets in `data/`, bundled in `assets/`
-- `compose.py` — PIL+qrcode renderer (text wrap/shrink, cover/contain images, QR) — same code path for preview and print
 - `api.py` — FastAPI endpoints; pre-validates printer + image and returns 4xx before queueing; upload limit 50MB (413); `/shutdown`·`/close-kiosk` are loopback-only unless `allow_remote_control` (403); owns the GUI-selected-printer state
 - `server.py` — `UvicornServer` background-thread wrapper (`started` property for reliable start detection, join-based `stop`, `/health` access-log filter, rotating `server.log` 1MB×3 next to the exe)
-- `gui.py` — customtkinter launcher; printer status queried in background threads (30s auto-refresh; a selected printer that disappears stays selected and shows "미연결"), 1,000-line log ring buffer, server-poll generation tokens; tabbed UI ([기본]=server+kiosk on one screen / [템플릿]) with server-independent template preview/test-print; template layout editor keyed by template `id` with live in-window preview (debounced compose.render at dpi 72)
+- `gui.py` — customtkinter launcher; printer status queried in background threads (30s auto-refresh; a selected printer that disappears stays selected and shows "미연결"), 1,000-line log ring buffer, server-poll generation tokens; tabbed UI ([기본]=server+kiosk on one screen / [중앙제어]). Templates (tab, `/templates`·`/print-template`·`/preview-template`, `template.py`·`compose.py`, bundled backgrounds, qrcode) were removed 2026-12-16 (task 8); `assets/fonts/nanum.ttf` stays only for the build-time splash and is not bundled
 
-Pure-logic tests exist for config, jobs, template, netutil, kiosk (subprocess mocked), changelog and the entry point.
+Pure-logic tests exist for config, jobs, netutil, kiosk (subprocess mocked), changelog and the entry point.
 
 ## API Endpoints
 
@@ -66,9 +64,6 @@ Pure-logic tests exist for config, jobs, template, netutil, kiosk (subprocess mo
 | `GET` | `/printers` | List installed printers + default. With 중앙제어 on (`link.enabled`) `default_printer.paper` / `aliases[].paper` are `null` — the central tells papers apart, and sites that match paper locally used to refuse to send when only the central had that paper (2026-12-08) |
 | `POST` | `/print-image` | Print image (`multipart/form-data`: `file` required, `printer` optional); returns `job_id`; 400 on unknown printer / invalid image |
 | `GET` | `/print-jobs/{job_id}` | Job status: `queued` / `printing` / `done` / `error` |
-| `GET` | `/templates` | List template layouts (`id` = file stem used as the `template` value, `name` = display) + parameter schema |
-| `POST` | `/print-template` | Compose and print a template (e.g. certificate); 503 when the queue holds 20 jobs |
-| `GET` | `/preview-template` | Template composition preview (PNG); `dpi` 72–300 |
 | `GET` | `/health` | `{"status":"ok","app":"coredot-printer","version":...}` (duplicate-instance detection keys on `app`) |
 | `POST` | `/close-kiosk` | Terminate the kiosk Chrome process (403 from non-loopback unless `allow_remote_control`) |
 | `POST` | `/shutdown` | Shut down Windows (5s delay) (403 from non-loopback unless `allow_remote_control`) |
@@ -85,8 +80,6 @@ Printer selection priority for `/print-image`: request `printer` param > GUI-sel
 - **접속 범위**: `allow_external` (default `true`) binds `0.0.0.0` (LAN reachable) vs `127.0.0.1` (same PC only); applied on server (re)start
 - **Zero-margin printing**: negative offsets equal to physical printer margins in device-context draw coordinates (`app/printing.py`); image is stretched to the printable area by design — do not "fix" the aspect ratio
 - **Error diagnostics**: stdout discarded, stderr → `error.log` next to the exe (line-buffered); `logging` from `app.*` surfaces in the GUI log and `server.log`
-- **Image params**: uploads are EXIF-transposed (`ImageOps.exif_transpose`); remote URLs are fetched with a 20MB cap and **no private-IP block** (LAN image servers are a legitimate use)
 - **Build**: Nuitka `--mode=onefile` with `--enable-plugin=tk-inter` and explicit `--include-package` flags (incl. `app`) — adding a new dependency usually requires adding it to `build_release.py`. Do NOT use `--zig`: zig's linker emits a `.pdb` that makes Nuitka onefile builds fail with a FATAL (see `docs/nuitka-customtkinter-guide.md`). Console mode is `attach` (no console on double-click; output goes to the parent cmd when run from one — never hide the console). Onefile extraction dir is pinned to `{CACHE_DIR}\CoreDotPrinter\{VERSION}` so it is extracted once and reused; a splash PNG is generated by `build_release.py` with PIL and dismissed by `app.diag` once the window exists. CI needs `--assume-yes-for-downloads` and `PYTHONUTF8=1`; the Nuitka cache dir is persisted with `actions/cache` (cold build ~45 min, warm ~13 min)
 - **CORS**: wide-open (`allow_origins=["*"]`) for kiosk client access
-- **Template schema**: see `docs/superpowers/specs/2026-07-19-template-printing-design.md`; coordinates in mm, fonts/backgrounds resolved from `data/` first then bundled `assets/`
 - **Mock server contract**: `dev/printer_mock.py` mirrors the real API for mac/linux kiosk developers — update it whenever endpoints or response shapes change

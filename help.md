@@ -41,7 +41,7 @@ v2.9.0부터 더블클릭 직후 "시작하는 중" 창이 먼저 뜹니다. 첫
 | 원격 제어 허용 | 다른 기기에서 `/shutdown`·`/close-kiosk` 호출 허용 | 끔 |
 | 키오스크 URL / 자동 열기 / 확대율 | 서버 시작 시 Chrome 풀스크린으로 열 페이지 | - |
 
-설정은 `%LOCALAPPDATA%\CoreDotPrinter\config.json` 에 저장됩니다 (2.10.10 부터 — exe 를 옮기거나 새 판을 다른 폴더에서 켜도 그대로). 템플릿·배경·폰트는 `data/` 폴더에서 관리합니다.
+설정은 `%LOCALAPPDATA%\CoreDotPrinter\config.json` 에 저장됩니다 (2.10.10 부터 — exe 를 옮기거나 새 판을 다른 폴더에서 켜도 그대로).
 
 ## API 사용법
 
@@ -79,33 +79,6 @@ GET /print-jobs/{job_id}
 → {"id":"...","status":"queued|printing|done|error","file":"...","printer":"...","error":null}
 ```
 
-### 템플릿 목록
-```
-GET /templates
-→ {"templates":[{"id":"감사장","name":"감사장","size":"A4","dpi":300,"orientation":"portrait",
-                 "params":[{"param":"photo","type":"image","required":false},
-                           {"param":"name","type":"text","required":true}]}],"count":1}
-```
-`id`는 `data/templates/` 안의 파일명이며, 아래 두 API의 `template` 값으로 씁니다.
-
-### 템플릿 조판 인쇄
-```
-POST /print-template
-Content-Type: multipart/form-data
-
-- template: 템플릿 id (필수)
-- printer: 프린터 이름 (선택)
-- 요소 파라미터: text/qr은 문자열, image는 파일 업로드·http(s) URL·data URI (최대 20MB)
-
-→ {"status":"queued","template":"감사장","printer":"...","job_id":"..."}
-```
-
-### 템플릿 미리보기 (PNG)
-```
-GET /preview-template?template=감사장&name=홍길동&dpi=150
-```
-`dpi`는 72~300. 이미지 파라미터는 URL 또는 data URI로 전달합니다.
-
 ### 키오스크·시스템 제어 (기본: 같은 PC에서만)
 ```
 POST /close-kiosk   → {"status":"closed|no_process|error"}
@@ -116,7 +89,6 @@ POST /shutdown      → {"status":"ok","message":"5초 후 시스템이 종료�
 ### 예시 (cURL)
 ```bash
 curl -X POST -F "file=@image.png" http://localhost:8000/print-image
-curl -X POST -F "template=감사장" -F "name=홍길동" -F "photo=@photo.jpg" http://localhost:8000/print-template
 curl "http://localhost:8000/print-jobs/<job_id>"
 ```
 
