@@ -28,6 +28,11 @@ python -m venv build_venv
 pip install -r requirements.txt
 python build_release.py
 # Output: src/dist/프린터서버.exe → copied to src/release/
+
+# Launch the built exe for real (renamed copy in a temp folder, isolated LOCALAPPDATA, temporary HKCU Run value restored after)
+# — start time, splash, idle memory/CPU. --case registers a case-different path (task 7 prompt check). Never calls /shutdown.
+build_venv\Scripts\pip install psutil
+build_venv\Scripts\python tools\exe_smoke.py release\프린터서버.exe --runs 3 --json result.json
 ```
 
 Before a release build, run the manual checklist in `docs/smoke-test.md` on a real Windows machine. The src repo also has GitHub Actions CI (`.github/workflows/ci.yml`): unit tests + full import on `windows-latest` for every push; Nuitka build with exe artifact on `v*` tags or manual dispatch.
